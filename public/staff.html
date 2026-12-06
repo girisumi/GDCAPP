@@ -75,10 +75,55 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="edit-modal" style="display:none;">
+  <div class="modal">
+    <h2>Edit Staff</h2>
+    <form id="edit-form">
+      <input type="hidden" id="e-id" />
+      <div class="field"><label>Name</label><input type="text" id="e-name" required /></div>
+      <div class="field"><label>Email</label><input type="email" id="e-email" required /></div>
+      <div class="field"><label>Department</label><input type="text" id="e-dept" required /></div>
+      <div class="field">
+        <label>Approval Levels Required</label>
+        <select id="e-level"><option value="2">2 (Manager + HR)</option><option value="1">1 (HR only)</option></select>
+      </div>
+      <div class="field"><label>Manager</label><select id="e-manager"><option value="">(none)</option></select></div>
+      <div class="field"><label>HR / Final Approver</label><select id="e-hr"><option value="">(none)</option></select></div>
+      <p class="error-text" id="edit-error" style="display:none;"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="adjust-modal" style="display:none;">
+  <div class="modal">
+    <h2>Adjust Leave Balance</h2>
+    <p class="hint" id="adjust-staff-label"></p>
+    <form id="adjust-form">
+      <input type="hidden" id="a-id" />
+      <div class="field"><label>Leave Type</label><select id="a-type" required></select></div>
+      <div class="field">
+        <label>Amount (days)</label>
+        <input type="number" id="a-delta" step="0.5" required placeholder="e.g. 2 to add, -1 to deduct" />
+        <p class="hint">Use a negative number to deduct instead of add.</p>
+      </div>
+      <p class="error-text" id="adjust-error" style="display:none;"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Apply</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script src="/assets/js/api.js"></script>
 <script src="/assets/js/app.js"></script>
 <script>
   let allStaff = [];
+  let leaveTypes = [];
 
   (async () => {
     const me = await initShell('/staff.html');
@@ -87,6 +132,8 @@
       document.querySelector('main').innerHTML = '<p class="empty-state">Admins only.</p>';
       return;
     }
+    const typesRes = await Api.get('/api/leave-types');
+    leaveTypes = typesRes.leaveTypes;
     await loadStaff();
   })();
 
@@ -105,7 +152,11 @@
         <td>${escapeHtml(s.managerName || '-')}</td>
         <td>${escapeHtml(s.hrName || '-')}</td>
         <td><span class="status-pill status-${s.status}">${s.status}</span></td>
-        <td><button class="btn btn-sm btn-secondary" data-toggle="${s.id}" data-status="${s.status}">${s.status === 'active' ? 'Deactivate' : 'Reactivate'}</button></td>
+        <td class="row">
+          <button class="btn btn-sm btn-secondary" data-edit="${s.id}">Edit</button>
+          <button class="btn btn-sm btn-secondary" data-adjust="${s.id}">Balance</button>
+          <button class="btn btn-sm btn-secondary" data-toggle="${s.id}" data-status="${s.status}">${s.status === 'active' ? 'Deactivate' : 'Reactivate'}</button>
+        </td>
       `;
       tbody.appendChild(tr);
     });
@@ -124,9 +175,19 @@
       });
     });
 
-    const managerSel = document.getElementById('f-manager');
-    const hrSel = document.getElementById('f-hr');
-    [managerSel, hrSel].forEach((sel) => {
+    tbody.querySelectorAll('[data-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => openEditModal(Number(btn.dataset.edit)));
+    });
+    tbody.querySelectorAll('[data-adjust]').forEach((btn) => {
+      btn.addEventListener('click', () => openAdjustModal(Number(btn.dataset.adjust)));
+    });
+
+    [
+      document.getElementById('f-manager'),
+      document.getElementById('f-hr'),
+      document.getElementById('e-manager'),
+      document.getElementById('e-hr'),
+    ].forEach((sel) => {
       sel.innerHTML = '<option value="">(none)</option>';
       allStaff.filter((s) => s.status === 'active').forEach((s) => {
         const opt = document.createElement('option');
@@ -135,6 +196,32 @@
         sel.appendChild(opt);
       });
     });
+  }
+
+  function openEditModal(id) {
+    const s = allStaff.find((x) => x.id === id);
+    if (!s) return;
+    document.getElementById('e-id').value = s.id;
+    document.getElementById('e-name').value = s.name;
+    document.getElementById('e-email').value = s.email;
+    document.getElementById('e-dept').value = s.department;
+    document.getElementById('e-level').value = String(s.approvalLevel);
+    document.getElementById('e-manager').value = s.managerId ?? '';
+    document.getElementById('e-hr').value = s.hrId ?? '';
+    document.getElementById('edit-error').style.display = 'none';
+    openModal('edit-modal');
+  }
+
+  function openAdjustModal(id) {
+    const s = allStaff.find((x) => x.id === id);
+    if (!s) return;
+    document.getElementById('a-id').value = s.id;
+    document.getElementById('adjust-staff-label').textContent = `${s.name} (${s.employeeCode})`;
+    const sel = document.getElementById('a-type');
+    sel.innerHTML = leaveTypes.map((t) => `<option value="${t.code}">${t.name} (${t.code})</option>`).join('');
+    document.getElementById('a-delta').value = '';
+    document.getElementById('adjust-error').style.display = 'none';
+    openModal('adjust-modal');
   }
 
   function openModal(id) { document.getElementById(id).style.display = 'flex'; }
@@ -163,6 +250,49 @@
       closeModal('add-modal');
       document.getElementById('add-form').reset();
       loadStaff();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+
+  document.getElementById('edit-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('edit-error');
+    errorEl.style.display = 'none';
+    const id = document.getElementById('e-id').value;
+    const body = {
+      name: document.getElementById('e-name').value.trim(),
+      email: document.getElementById('e-email').value.trim(),
+      department: document.getElementById('e-dept').value.trim(),
+      approvalLevel: Number(document.getElementById('e-level').value),
+      managerId: document.getElementById('e-manager').value ? Number(document.getElementById('e-manager').value) : null,
+      hrId: document.getElementById('e-hr').value ? Number(document.getElementById('e-hr').value) : null,
+    };
+    try {
+      await Api.patch(`/api/staff/${id}`, body);
+      toast('Staff updated', 'success');
+      closeModal('edit-modal');
+      loadStaff();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+
+  document.getElementById('adjust-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('adjust-error');
+    errorEl.style.display = 'none';
+    const body = {
+      staffId: Number(document.getElementById('a-id').value),
+      leaveTypeCode: document.getElementById('a-type').value,
+      delta: Number(document.getElementById('a-delta').value),
+    };
+    try {
+      const res = await Api.post('/api/balances', body);
+      toast(`New balance: ${res.balance} day(s)`, 'success');
+      closeModal('adjust-modal');
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.style.display = 'block';

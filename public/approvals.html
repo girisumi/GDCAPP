@@ -15,7 +15,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" style="margin-bottom:24px;">
     <div class="table-wrap">
       <table id="pending-table">
         <thead><tr>
@@ -25,6 +25,18 @@
       </table>
     </div>
     <p class="empty-state" id="empty" style="display:none;">Nothing pending right now.</p>
+  </div>
+
+  <div class="card" id="balance-requests-card" style="display:none;">
+    <h2 style="margin-top:0;font-size:16px;">Balance Requests Pending</h2>
+    <div class="table-wrap">
+      <table id="balance-requests-table">
+        <thead><tr>
+          <th>Employee</th><th>Department</th><th>Type</th><th>Amount</th><th>Reason</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </div>
 </main>
 <script src="/assets/js/api.js"></script>
@@ -38,7 +50,51 @@
       return;
     }
     await load();
+    await loadBalanceRequests();
   })();
+
+  async function loadBalanceRequests() {
+    const data = await Api.get('/api/balance-requests?scope=pending');
+    const card = document.getElementById('balance-requests-card');
+    const tbody = document.querySelector('#balance-requests-table tbody');
+    tbody.innerHTML = '';
+    if (data.requests.length === 0) {
+      card.style.display = 'none';
+      return;
+    }
+    card.style.display = 'block';
+    data.requests.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${escapeHtml(r.staffName)}</td>
+        <td>${escapeHtml(r.department)}</td>
+        <td><span class="badge badge-${r.leaveTypeCode}">${r.leaveTypeCode}</span></td>
+        <td>${r.amount}</td>
+        <td class="muted">${escapeHtml(r.reason)}</td>
+        <td class="row">
+          <button class="btn btn-sm btn-primary" data-br-action="approve" data-id="${r.id}">Approve</button>
+          <button class="btn btn-sm btn-danger" data-br-action="reject" data-id="${r.id}">Reject</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll('button[data-br-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const id = btn.dataset.id;
+        const action = btn.dataset.brAction;
+        try {
+          await Api.post(`/api/balance-requests/${id}/${action}`);
+          toast(`Balance request ${action === 'approve' ? 'approved' : 'rejected'}`, 'success');
+          loadBalanceRequests();
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+  }
 
   async function load() {
     const data = await Api.get('/api/leave-requests?scope=pending');

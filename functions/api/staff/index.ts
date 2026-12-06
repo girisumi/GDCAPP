@@ -5,6 +5,7 @@ import type { CurrentUser } from '../../_lib/auth';
 const STAFF_SELECT = `
   SELECT s.id, s.employee_code as employeeCode, s.name, s.email, s.department,
          s.approval_level as approvalLevel, s.status,
+         s.manager_id as managerId, s.hr_id as hrId,
          m.name as managerName, h.name as hrName
   FROM staff s
   LEFT JOIN staff m ON m.id = s.manager_id

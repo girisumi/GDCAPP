@@ -13,9 +13,17 @@
       <h1>Leave Balance</h1>
       <p>Your current leave balances by type.</p>
     </div>
+    <button class="btn btn-primary" id="request-btn">+ Request Balance</button>
   </div>
 
   <div class="grid grid-4" id="balance-stats" style="margin-bottom:24px;"></div>
+
+  <div class="card" id="my-requests-section" style="margin-bottom:24px;display:none;">
+    <h2 style="margin-top:0;font-size:16px;">My Balance Requests</h2>
+    <div class="table-wrap"><table id="my-requests-table"><thead><tr>
+      <th>Type</th><th>Amount</th><th>Reason</th><th>Approver</th><th>Status</th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
 
   <div class="card" id="team-section" style="display:none;">
     <div class="page-header" style="margin-bottom:16px;">
@@ -25,6 +33,24 @@
     <div class="table-wrap"><table id="team-table"><thead><tr id="team-head"></tr></thead><tbody></tbody></table></div>
   </div>
 </main>
+
+<div class="modal-backdrop" id="request-modal" style="display:none;">
+  <div class="modal">
+    <h2>Request Additional Balance</h2>
+    <p class="hint">This goes to your immediate manager (or HR, if you have no manager) for approval.</p>
+    <form id="request-form">
+      <div class="field"><label>Leave Type</label><select id="r-type" required></select></div>
+      <div class="field"><label>Amount (days)</label><input type="number" id="r-amount" min="0.5" step="0.5" required /></div>
+      <div class="field"><label>Reason</label><textarea id="r-reason" required placeholder="Why you need extra balance"></textarea></div>
+      <p class="error-text" id="request-error" style="display:none;"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Submit Request</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script src="/assets/js/api.js"></script>
 <script src="/assets/js/app.js"></script>
 <script>
@@ -40,6 +66,62 @@
       div.innerHTML = `<div class="label">${code}</div><div class="value">${bal.balances[code] ?? 0}</div>`;
       statsEl.appendChild(div);
     });
+
+    const typesRes = await Api.get('/api/leave-types');
+    const typeSel = document.getElementById('r-type');
+    typeSel.innerHTML = typesRes.leaveTypes.map((t) => `<option value="${t.code}">${t.name} (${t.code})</option>`).join('');
+
+    document.getElementById('request-btn').addEventListener('click', () => {
+      document.getElementById('request-error').style.display = 'none';
+      document.getElementById('request-modal').style.display = 'flex';
+    });
+    document.querySelectorAll('[data-close]').forEach((btn) =>
+      btn.addEventListener('click', () => btn.closest('.modal-backdrop').style.display = 'none')
+    );
+
+    document.getElementById('request-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errorEl = document.getElementById('request-error');
+      errorEl.style.display = 'none';
+      try {
+        await Api.post('/api/balance-requests', {
+          leaveTypeCode: document.getElementById('r-type').value,
+          amount: Number(document.getElementById('r-amount').value),
+          reason: document.getElementById('r-reason').value.trim(),
+        });
+        toast('Balance request submitted', 'success');
+        document.getElementById('request-modal').style.display = 'none';
+        document.getElementById('request-form').reset();
+        loadMyRequests();
+      } catch (err) {
+        errorEl.textContent = err.message;
+        errorEl.style.display = 'block';
+      }
+    });
+
+    async function loadMyRequests() {
+      const res = await Api.get('/api/balance-requests?scope=mine');
+      const section = document.getElementById('my-requests-section');
+      const tbody = document.querySelector('#my-requests-table tbody');
+      tbody.innerHTML = '';
+      if (res.requests.length === 0) {
+        section.style.display = 'none';
+        return;
+      }
+      section.style.display = 'block';
+      res.requests.forEach((r) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><span class="badge badge-${r.leaveTypeCode}">${r.leaveTypeCode}</span></td>
+          <td>${r.amount}</td>
+          <td class="muted">${escapeHtml(r.reason)}</td>
+          <td>${escapeHtml(r.approverName || '-')}</td>
+          <td><span class="status-pill status-${r.status === 'pending' ? 'pending_l1' : r.status}">${r.status}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+    loadMyRequests();
 
     if (!me.isAdmin) return;
     document.getElementById('team-section').style.display = 'block';
