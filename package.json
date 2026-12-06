@@ -1,0 +1,15 @@
+{
+  "name": "leaveflow",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "wrangler pages dev public --d1=DB",
+    "db:create": "wrangler d1 create leaveflow-db",
+    "db:migrate:local": "wrangler d1 execute leaveflow-db --local --file=migrations/0001_init.sql && wrangler d1 execute leaveflow-db --local --file=migrations/0002_seed.sql",
+    "db:migrate:remote": "wrangler d1 execute leaveflow-db --remote --file=migrations/0001_init.sql && wrangler d1 execute leaveflow-db --remote --file=migrations/0002_seed.sql",
+    "deploy": "wrangler pages deploy public --project-name=leaveflow"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

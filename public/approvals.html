@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Approvals</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<main class="page">
+  <div class="page-header">
+    <div>
+      <h1>Approvals</h1>
+      <p>Leave requests waiting on your decision.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table id="pending-table">
+        <thead><tr>
+          <th>Employee</th><th>Department</th><th>Type</th><th>Day</th><th>Dates</th><th>Days</th><th>Reason</th><th>Stage</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="empty-state" id="empty" style="display:none;">Nothing pending right now.</p>
+  </div>
+</main>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script>
+  (async () => {
+    const me = await initShell('/approvals.html');
+    if (!me) return;
+    if (!me.isApprover && !me.isAdmin) {
+      document.querySelector('main').innerHTML = '<p class="empty-state">You are not set up as an approver.</p>';
+      return;
+    }
+    await load();
+  })();
+
+  async function load() {
+    const data = await Api.get('/api/leave-requests?scope=pending');
+    const tbody = document.querySelector('#pending-table tbody');
+    tbody.innerHTML = '';
+    if (data.requests.length === 0) {
+      document.getElementById('empty').style.display = 'block';
+      document.getElementById('pending-table').style.display = 'none';
+      return;
+    }
+    document.getElementById('empty').style.display = 'none';
+    document.getElementById('pending-table').style.display = '';
+
+    data.requests.forEach((r) => {
+      const tr = document.createElement('tr');
+      const stageLabel = r.status === 'pending_l1' ? 'Manager (Level 1)' : 'HR (Final)';
+      tr.innerHTML = `
+        <td>${escapeHtml(r.staffName)}</td>
+        <td>${escapeHtml(r.department)}</td>
+        <td><span class="badge badge-${r.leaveTypeCode}">${r.leaveTypeCode}</span></td>
+        <td>${r.dayType === 'half' ? 'Half (' + r.halfSession + ')' : 'Full'}</td>
+        <td>${r.startDate}${r.endDate !== r.startDate ? ' &rarr; ' + r.endDate : ''}</td>
+        <td>${r.days}</td>
+        <td class="muted">${escapeHtml(r.reason)}</td>
+        <td><span class="status-pill status-${r.status}">${stageLabel}</span></td>
+        <td class="row">
+          <button class="btn btn-sm btn-primary" data-action="approve" data-id="${r.id}">Approve</button>
+          <button class="btn btn-sm btn-danger" data-action="reject" data-id="${r.id}">Reject</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll('button[data-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const id = btn.dataset.id;
+        const action = btn.dataset.action;
+        try {
+          await Api.post(`/api/leave-requests/${id}/${action}`);
+          toast(`Request ${action === 'approve' ? 'approved' : 'rejected'}`, 'success');
+          load();
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+</script>
+</body>
+</html>

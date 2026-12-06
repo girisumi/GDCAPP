@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Apply Leave</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<main class="page">
+  <div class="page-header">
+    <div>
+      <h1>Apply for Leave</h1>
+      <p>Submit a new leave request for approval.</p>
+    </div>
+  </div>
+
+  <div class="card" style="max-width:560px;">
+    <form id="apply-form">
+      <div class="field">
+        <label>Day Type</label>
+        <div class="toggle-group">
+          <button type="button" data-val="full" class="active">Full Day</button>
+          <button type="button" data-val="half">Half Day</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="leave-type">Leave Type</label>
+        <select id="leave-type" required></select>
+        <p class="hint" id="balance-hint"></p>
+      </div>
+
+      <div id="half-session-field" class="field" style="display:none;">
+        <label>Half</label>
+        <div class="toggle-group">
+          <button type="button" data-session="first" class="active">First Half</button>
+          <button type="button" data-session="second">Second Half</button>
+        </div>
+      </div>
+
+      <div class="row" id="date-fields">
+        <div class="field" style="flex:1;">
+          <label for="start-date" id="start-date-label">From Date</label>
+          <input type="date" id="start-date" required />
+        </div>
+        <div class="field" id="end-date-field" style="flex:1;">
+          <label for="end-date">To Date</label>
+          <input type="date" id="end-date" required />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="reason">Reason / Remarks <span class="muted">(required)</span></label>
+        <textarea id="reason" required placeholder="Briefly describe the reason for leave"></textarea>
+      </div>
+
+      <button class="btn btn-primary" type="submit">Submit Request</button>
+      <p class="error-text" id="error" style="display:none;"></p>
+    </form>
+  </div>
+</main>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script>
+  let dayType = 'full';
+  let halfSession = 'first';
+  let balances = {};
+
+  (async () => {
+    const me = await initShell('/apply-leave.html');
+    if (!me) return;
+
+    const [typesRes, balRes] = await Promise.all([
+      Api.get('/api/leave-types'),
+      Api.get('/api/balances?scope=mine'),
+    ]);
+    balances = balRes.balances;
+
+    const select = document.getElementById('leave-type');
+    typesRes.leaveTypes.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t.code;
+      opt.textContent = `${t.name} (${t.code})`;
+      select.appendChild(opt);
+    });
+    updateBalanceHint();
+    select.addEventListener('change', updateBalanceHint);
+
+    function updateBalanceHint() {
+      const code = select.value;
+      document.getElementById('balance-hint').textContent = `Available balance: ${balances[code] ?? 0} day(s)`;
+    }
+  })();
+
+  document.querySelectorAll('#date-fields ~ .field, .toggle-group button').forEach(() => {});
+
+  document.querySelectorAll('.toggle-group')[0].querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dayType = btn.dataset.val;
+      document.querySelectorAll('.toggle-group')[0].querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      const isHalf = dayType === 'half';
+      document.getElementById('half-session-field').style.display = isHalf ? 'block' : 'none';
+      document.getElementById('end-date-field').style.display = isHalf ? 'none' : 'block';
+      document.getElementById('start-date-label').textContent = isHalf ? 'Date' : 'From Date';
+    });
+  });
+
+  document.querySelectorAll('.toggle-group')[1].querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      halfSession = btn.dataset.session;
+      document.querySelectorAll('.toggle-group')[1].querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  document.getElementById('apply-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('error');
+    errorEl.style.display = 'none';
+
+    const body = {
+      leaveTypeCode: document.getElementById('leave-type').value,
+      dayType,
+      halfSession: dayType === 'half' ? halfSession : undefined,
+      startDate: document.getElementById('start-date').value,
+      endDate: dayType === 'half' ? document.getElementById('start-date').value : document.getElementById('end-date').value,
+      reason: document.getElementById('reason').value.trim(),
+    };
+
+    try {
+      await Api.post('/api/leave-requests', body);
+      toast('Leave request submitted', 'success');
+      window.location.href = '/dashboard.html';
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+</script>
+</body>
+</html>

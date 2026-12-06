@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Holidays</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<main class="page">
+  <div class="page-header">
+    <div>
+      <h1>Holidays</h1>
+      <p>Company holiday calendar.</p>
+    </div>
+    <div class="row" id="admin-actions" style="display:none;">
+      <button class="btn btn-secondary" id="bulk-btn">Bulk Upload</button>
+      <button class="btn btn-primary" id="add-btn">+ Add Holiday</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table id="holiday-table">
+        <thead><tr><th>Date</th><th>Name</th><th>Type</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="empty-state" id="empty" style="display:none;">No holidays added yet.</p>
+  </div>
+</main>
+
+<div class="modal-backdrop" id="add-modal" style="display:none;">
+  <div class="modal">
+    <h2>Add Holiday</h2>
+    <form id="add-form">
+      <div class="field"><label>Date</label><input type="date" id="f-date" required /></div>
+      <div class="field"><label>Name</label><input type="text" id="f-name" required /></div>
+      <div class="field">
+        <label>Type</label>
+        <select id="f-type"><option value="public">Public</option><option value="restricted">Restricted</option></select>
+      </div>
+      <p class="error-text" id="add-error" style="display:none;"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Add Holiday</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="bulk-modal" style="display:none;">
+  <div class="modal">
+    <h2>Bulk Upload Holidays</h2>
+    <p class="hint">Columns: date (YYYY-MM-DD), name, type (public/restricted). <a href="/assets/samples/holidays_sample.csv" download>Download sample CSV</a></p>
+    <div class="field"><label>CSV file</label><input type="file" id="bulk-file" accept=".csv" /></div>
+    <div class="field"><label>Or paste CSV</label><textarea id="bulk-text" rows="6"></textarea></div>
+    <p class="error-text" id="bulk-error" style="display:none;"></p>
+    <div id="bulk-result"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close>Close</button>
+      <button type="button" class="btn btn-primary" id="bulk-submit">Upload</button>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script>
+  let isAdmin = false;
+
+  (async () => {
+    const me = await initShell('/holidays.html');
+    if (!me) return;
+    isAdmin = me.isAdmin;
+    if (isAdmin) document.getElementById('admin-actions').style.display = 'flex';
+    await load();
+  })();
+
+  async function load() {
+    const res = await Api.get('/api/holidays');
+    const tbody = document.querySelector('#holiday-table tbody');
+    tbody.innerHTML = '';
+    if (res.holidays.length === 0) {
+      document.getElementById('empty').style.display = 'block';
+      document.getElementById('holiday-table').style.display = 'none';
+      return;
+    }
+    document.getElementById('empty').style.display = 'none';
+    document.getElementById('holiday-table').style.display = '';
+    res.holidays.forEach((h) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${h.date}</td>
+        <td>${escapeHtml(h.name)}</td>
+        <td><span class="status-pill ${h.type === 'public' ? 'status-active' : 'status-pending_l1'}">${h.type}</span></td>
+        <td>${isAdmin ? `<button class="btn btn-sm btn-danger" data-del="${h.id}">Remove</button>` : ''}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll('[data-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await Api.del(`/api/holidays/${btn.dataset.del}`);
+          toast('Holiday removed', 'success');
+          load();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+  }
+
+  function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+  document.querySelectorAll('[data-close]').forEach((btn) => btn.addEventListener('click', () => btn.closest('.modal-backdrop').style.display = 'none'));
+  document.getElementById('add-btn')?.addEventListener('click', () => openModal('add-modal'));
+  document.getElementById('bulk-btn')?.addEventListener('click', () => openModal('bulk-modal'));
+
+  document.getElementById('add-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('add-error');
+    errorEl.style.display = 'none';
+    try {
+      await Api.post('/api/holidays', {
+        date: document.getElementById('f-date').value,
+        name: document.getElementById('f-name').value.trim(),
+        type: document.getElementById('f-type').value,
+      });
+      toast('Holiday added', 'success');
+      document.getElementById('add-modal').style.display = 'none';
+      document.getElementById('add-form').reset();
+      load();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+
+  document.getElementById('bulk-submit')?.addEventListener('click', async () => {
+    const errorEl = document.getElementById('bulk-error');
+    errorEl.style.display = 'none';
+    const file = document.getElementById('bulk-file').files[0];
+    let csv = document.getElementById('bulk-text').value.trim();
+    if (file) csv = await file.text();
+    if (!csv) {
+      errorEl.textContent = 'Choose a file or paste CSV content';
+      errorEl.style.display = 'block';
+      return;
+    }
+    try {
+      const res = await Api.post('/api/holidays/bulk', { csv });
+      document.getElementById('bulk-result').innerHTML = `
+        <p class="hint">${res.created} holidays created.</p>
+        ${res.errors.length ? `<p class="error-text">${res.errors.map((e) => `Row ${e.row}: ${escapeHtml(e.message)}`).join('<br/>')}</p>` : ''}
+      `;
+      load();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+</script>
+</body>
+</html>

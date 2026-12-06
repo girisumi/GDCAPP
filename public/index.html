@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Sign in</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card card">
+    <div class="brand"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:8px;"></span>LeaveFlow</div>
+    <p class="sub">Sign in to apply for leave, approve requests and manage staff.</p>
+    <form id="login-form">
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" required autocomplete="username" placeholder="you@rajandental.in" />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" required autocomplete="current-password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" />
+      </div>
+      <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center;">Sign in</button>
+      <p class="error-text" id="error" style="display:none;"></p>
+    </form>
+    <p class="hint" style="margin-top:20px;">Test login: priya.sharma@rajandental.in / password123</p>
+  </div>
+</div>
+<script src="/assets/js/api.js"></script>
+<script>
+  (async () => {
+    try {
+      await Api.get('/api/auth/me');
+      window.location.href = '/dashboard.html';
+    } catch {}
+  })();
+
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('error');
+    errorEl.style.display = 'none';
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    try {
+      await Api.post('/api/auth/login', { email, password });
+      window.location.href = '/dashboard.html';
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+</script>
+</body>
+</html>

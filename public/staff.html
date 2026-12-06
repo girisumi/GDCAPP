@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Staff</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<main class="page">
+  <div class="page-header">
+    <div>
+      <h1>Staff Management</h1>
+      <p>Add, deactivate and manage approval chains.</p>
+    </div>
+    <div class="row">
+      <button class="btn btn-secondary" id="bulk-btn">Bulk Upload</button>
+      <button class="btn btn-primary" id="add-btn">+ Add Staff</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table id="staff-table">
+        <thead><tr>
+          <th>Employee</th><th>Code</th><th>Department</th><th>Approval</th><th>Manager</th><th>HR</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<div class="modal-backdrop" id="add-modal" style="display:none;">
+  <div class="modal">
+    <h2>Add Staff</h2>
+    <form id="add-form">
+      <div class="field"><label>Name</label><input type="text" id="f-name" required /></div>
+      <div class="field"><label>Email</label><input type="email" id="f-email" required /></div>
+      <div class="field"><label>Employee Code</label><input type="text" id="f-code" required /></div>
+      <div class="field"><label>Department</label><input type="text" id="f-dept" required /></div>
+      <div class="field">
+        <label>Approval Levels Required</label>
+        <select id="f-level"><option value="2">2 (Manager + HR)</option><option value="1">1 (HR only)</option></select>
+      </div>
+      <div class="field"><label>Manager</label><select id="f-manager"><option value="">(none)</option></select></div>
+      <div class="field"><label>HR / Final Approver</label><select id="f-hr"><option value="">(none)</option></select></div>
+      <p class="error-text" id="add-error" style="display:none;"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Add Staff</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="bulk-modal" style="display:none;">
+  <div class="modal">
+    <h2>Bulk Upload Staff</h2>
+    <p class="hint">Columns: name, email, employee_code, department, approval_level, manager_email, hr_email. <a href="/assets/samples/staff_sample.csv" download>Download sample CSV</a></p>
+    <div class="field">
+      <label>CSV file</label>
+      <input type="file" id="bulk-file" accept=".csv" />
+    </div>
+    <div class="field">
+      <label>Or paste CSV</label>
+      <textarea id="bulk-text" rows="6"></textarea>
+    </div>
+    <p class="error-text" id="bulk-error" style="display:none;"></p>
+    <div id="bulk-result"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" data-close>Close</button>
+      <button type="button" class="btn btn-primary" id="bulk-submit">Upload</button>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script>
+  let allStaff = [];
+
+  (async () => {
+    const me = await initShell('/staff.html');
+    if (!me) return;
+    if (!me.isAdmin) {
+      document.querySelector('main').innerHTML = '<p class="empty-state">Admins only.</p>';
+      return;
+    }
+    await loadStaff();
+  })();
+
+  async function loadStaff() {
+    const res = await Api.get('/api/staff');
+    allStaff = res.staff;
+    const tbody = document.querySelector('#staff-table tbody');
+    tbody.innerHTML = '';
+    allStaff.forEach((s) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${escapeHtml(s.name)}<div class="muted" style="font-size:12px;">${escapeHtml(s.email)}</div></td>
+        <td>${escapeHtml(s.employeeCode)}</td>
+        <td>${escapeHtml(s.department)}</td>
+        <td>${s.approvalLevel === 1 ? '1 (HR only)' : '2 (Manager + HR)'}</td>
+        <td>${escapeHtml(s.managerName || '-')}</td>
+        <td>${escapeHtml(s.hrName || '-')}</td>
+        <td><span class="status-pill status-${s.status}">${s.status}</span></td>
+        <td><button class="btn btn-sm btn-secondary" data-toggle="${s.id}" data-status="${s.status}">${s.status === 'active' ? 'Deactivate' : 'Reactivate'}</button></td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll('[data-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.toggle;
+        const next = btn.dataset.status === 'active' ? 'inactive' : 'active';
+        try {
+          await Api.patch(`/api/staff/${id}`, { status: next });
+          toast(`Staff ${next === 'active' ? 'reactivated' : 'deactivated'}`, 'success');
+          loadStaff();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
+
+    const managerSel = document.getElementById('f-manager');
+    const hrSel = document.getElementById('f-hr');
+    [managerSel, hrSel].forEach((sel) => {
+      sel.innerHTML = '<option value="">(none)</option>';
+      allStaff.filter((s) => s.status === 'active').forEach((s) => {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = `${s.name} (${s.employeeCode})`;
+        sel.appendChild(opt);
+      });
+    });
+  }
+
+  function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+  function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+  document.querySelectorAll('[data-close]').forEach((btn) => btn.addEventListener('click', () => btn.closest('.modal-backdrop').style.display = 'none'));
+
+  document.getElementById('add-btn').addEventListener('click', () => openModal('add-modal'));
+  document.getElementById('bulk-btn').addEventListener('click', () => openModal('bulk-modal'));
+
+  document.getElementById('add-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('add-error');
+    errorEl.style.display = 'none';
+    const body = {
+      name: document.getElementById('f-name').value.trim(),
+      email: document.getElementById('f-email').value.trim(),
+      employeeCode: document.getElementById('f-code').value.trim(),
+      department: document.getElementById('f-dept').value.trim(),
+      approvalLevel: Number(document.getElementById('f-level').value),
+      managerId: document.getElementById('f-manager').value ? Number(document.getElementById('f-manager').value) : null,
+      hrId: document.getElementById('f-hr').value ? Number(document.getElementById('f-hr').value) : null,
+    };
+    try {
+      const res = await Api.post('/api/staff', body);
+      toast(`Staff added. Default password: ${res.defaultPassword}`, 'success');
+      closeModal('add-modal');
+      document.getElementById('add-form').reset();
+      loadStaff();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+
+  document.getElementById('bulk-submit').addEventListener('click', async () => {
+    const errorEl = document.getElementById('bulk-error');
+    errorEl.style.display = 'none';
+    const file = document.getElementById('bulk-file').files[0];
+    let csv = document.getElementById('bulk-text').value.trim();
+    if (file) csv = await file.text();
+    if (!csv) {
+      errorEl.textContent = 'Choose a file or paste CSV content';
+      errorEl.style.display = 'block';
+      return;
+    }
+    try {
+      const res = await Api.post('/api/staff/bulk', { csv });
+      document.getElementById('bulk-result').innerHTML = `
+        <p class="hint">${res.created} staff created. Default password: ${res.defaultPassword}</p>
+        ${res.errors.length ? `<p class="error-text">${res.errors.map((e) => `Row ${e.row}: ${escapeHtml(e.message)}`).join('<br/>')}</p>` : ''}
+      `;
+      loadStaff();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = 'block';
+    }
+  });
+</script>
+</body>
+</html>

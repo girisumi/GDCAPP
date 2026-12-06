@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Leave Balance</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<main class="page">
+  <div class="page-header">
+    <div>
+      <h1>Leave Balance</h1>
+      <p>Your current leave balances by type.</p>
+    </div>
+  </div>
+
+  <div class="grid grid-4" id="balance-stats" style="margin-bottom:24px;"></div>
+
+  <div class="card" id="team-section" style="display:none;">
+    <div class="page-header" style="margin-bottom:16px;">
+      <h2 style="margin:0;font-size:16px;">Team Leave Balance</h2>
+      <div id="department-filter"></div>
+    </div>
+    <div class="table-wrap"><table id="team-table"><thead><tr id="team-head"></tr></thead><tbody></tbody></table></div>
+  </div>
+</main>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script>
+  (async () => {
+    const me = await initShell('/leave-balance.html');
+    if (!me) return;
+
+    const bal = await Api.get('/api/balances?scope=mine');
+    const statsEl = document.getElementById('balance-stats');
+    bal.leaveTypeCodes.forEach((code) => {
+      const div = document.createElement('div');
+      div.className = 'stat';
+      div.innerHTML = `<div class="label">${code}</div><div class="value">${bal.balances[code] ?? 0}</div>`;
+      statsEl.appendChild(div);
+    });
+
+    if (!me.isAdmin) return;
+    document.getElementById('team-section').style.display = 'block';
+
+    const staffRes = await Api.get('/api/staff');
+    const departments = [...new Set(staffRes.staff.map((s) => s.department))].sort();
+
+    const msel = createMultiSelect(document.getElementById('department-filter'), {
+      options: departments.map((d) => ({ value: d, label: d })),
+      allLabel: 'All Departments',
+      onChange: () => loadTeam(),
+    });
+
+    async function loadTeam() {
+      const selected = msel.getSelected();
+      const codes = bal.leaveTypeCodes;
+      const head = document.getElementById('team-head');
+      head.innerHTML = `<th>Employee</th><th>Code</th><th>Department</th>${codes.map((c) => `<th>${c}</th>`).join('')}<th>Total</th>`;
+
+      const params = new URLSearchParams({ scope: 'all' });
+      const tbody = document.querySelector('#team-table tbody');
+      tbody.innerHTML = '';
+
+      if (selected.length === 0) return;
+
+      const results = await Promise.all(
+        selected.length === departments.length
+          ? [Api.get(`/api/balances?${params.toString()}`)]
+          : selected.map((d) => Api.get(`/api/balances?${new URLSearchParams({ scope: 'all', department: d })}`))
+      );
+
+      const staff = results.flatMap((r) => r.staff);
+      staff.forEach((s) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${escapeHtml(s.name)}</td>
+          <td class="muted">${escapeHtml(s.employeeCode)}</td>
+          <td>${escapeHtml(s.department)}</td>
+          ${codes.map((c) => `<td>${s.balances[c] ?? 0}</td>`).join('')}
+          <td><strong>${s.total}</strong></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    loadTeam();
+  })();
+</script>
+</body>
+</html>

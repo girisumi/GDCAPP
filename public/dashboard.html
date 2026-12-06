@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeaveFlow &middot; Dashboard</title>
+<link rel="stylesheet" href="/assets/css/style.css" />
+</head>
+<body>
+<main class="page">
+  <div class="page-header">
+    <div>
+      <h1 id="greeting">Dashboard</h1>
+      <p>Your leave summary and recent activity.</p>
+    </div>
+    <a href="/apply-leave.html" class="btn btn-primary">+ Apply for Leave</a>
+  </div>
+
+  <div class="grid grid-4" id="balance-stats" style="margin-bottom:24px;"></div>
+
+  <div id="pending-section" class="card" style="display:none;margin-bottom:24px;">
+    <h2 style="margin-top:0;font-size:16px;">Pending your approval</h2>
+    <div class="table-wrap"><table id="pending-table"><thead><tr>
+      <th>Employee</th><th>Type</th><th>Dates</th><th>Days</th><th></th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;font-size:16px;">My recent requests</h2>
+    <div class="table-wrap"><table id="recent-table"><thead><tr>
+      <th>Type</th><th>Day</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th>
+    </tr></thead><tbody></tbody></table></div>
+    <p class="empty-state" id="recent-empty" style="display:none;">No leave requests yet.</p>
+  </div>
+</main>
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/app.js"></script>
+<script>
+  (async () => {
+    const me = await initShell('/dashboard.html');
+    if (!me) return;
+    document.getElementById('greeting').textContent = `Welcome, ${me.name.split(' ')[0]}`;
+
+    const bal = await Api.get('/api/balances?scope=mine');
+    const statsEl = document.getElementById('balance-stats');
+    bal.leaveTypeCodes.forEach((code) => {
+      const div = document.createElement('div');
+      div.className = 'stat';
+      div.innerHTML = `<div class="label">${code}</div><div class="value">${bal.balances[code] ?? 0}</div>`;
+      statsEl.appendChild(div);
+    });
+
+    if (me.isApprover || me.isAdmin) {
+      const pending = await Api.get('/api/leave-requests?scope=pending');
+      if (pending.requests.length > 0) {
+        document.getElementById('pending-section').style.display = 'block';
+        const tbody = document.querySelector('#pending-table tbody');
+        pending.requests.slice(0, 5).forEach((r) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${escapeHtml(r.staffName)}</td>
+            <td><span class="badge badge-${r.leaveTypeCode}">${r.leaveTypeCode}</span></td>
+            <td>${r.startDate}${r.endDate !== r.startDate ? ' &rarr; ' + r.endDate : ''}</td>
+            <td>${r.days}</td>
+            <td><a class="btn btn-sm btn-secondary" href="/approvals.html">Review</a></td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+    }
+
+    const mine = await Api.get('/api/leave-requests?scope=mine');
+    const tbody = document.querySelector('#recent-table tbody');
+    if (mine.requests.length === 0) {
+      document.getElementById('recent-empty').style.display = 'block';
+      document.getElementById('recent-table').style.display = 'none';
+    } else {
+      mine.requests.slice(0, 8).forEach((r) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><span class="badge badge-${r.leaveTypeCode}">${r.leaveTypeCode}</span></td>
+          <td>${r.dayType === 'half' ? 'Half (' + r.halfSession + ')' : 'Full'}</td>
+          <td>${r.startDate}${r.endDate !== r.startDate ? ' &rarr; ' + r.endDate : ''}</td>
+          <td>${r.days}</td>
+          <td class="muted">${escapeHtml(r.reason)}</td>
+          <td><span class="status-pill status-${r.status}">${r.status.replace('_', ' ')}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  })();
+</script>
+</body>
+</html>
